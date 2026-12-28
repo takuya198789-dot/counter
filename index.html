@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>15枚役カウンター</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#0f0f12">
+<meta name="claude:search" content="スロット用の小役カウンター。累積ゲーム数とAT中ゲーム数から総回転を自動計算し、15枚役のナビあり・なしと、3連リプ・4連リプの当選を数えて何分の1かを一画面で表示する。ゴッド系向け。">
+<style>
+:root{--bg:#f4f4f6;--card:#fff;--fg:#17171a;--sub:#666a73;--line:#dddde3;--a:#b45309;--b:#1d4ed8;--c:#15803d;--d:#a21caf}
+@media (prefers-color-scheme:dark){:root{--bg:#0f0f12;--card:#1b1b20;--fg:#f3f3f5;--sub:#9a9da6;--line:#2e2e36;--a:#fbbf24;--b:#60a5fa;--c:#4ade80;--d:#e879f9}}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;font-variant-numeric:tabular-nums}
+button,input{font:inherit;color:inherit;touch-action:manipulation;min-width:0}
+input{background:var(--bg);border:1px solid var(--line);border-radius:8px;text-align:right;padding:0 6px;width:100%;font-size:16px;font-weight:700;height:30px}
+button{cursor:pointer;background:var(--card);border:1px solid var(--line);border-radius:10px;user-select:none;-webkit-user-select:none}
+button:active{opacity:.6}
+</style>
+</head>
+<body>
+<style>
+main{height:100vh;height:100dvh;max-width:480px;margin:auto;padding:6px;display:grid;gap:6px;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:auto minmax(0,4fr) minmax(0,6fr) auto}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px;display:flex;flex-direction:column;gap:4px;min-height:0;text-align:center}
+.top{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1.3fr) minmax(0,1fr);gap:6px;font-size:13px;font-weight:700;color:var(--sub)}
+.top input{display:block;height:52px;font-size:28px;text-align:center}
+.a,.b{grid-column:span 3}.c{grid-column:span 4}.d{grid-column:span 2}
+.d .lab{font-size:11px}.d .prob{font-size:20px}.d .sm{font-size:10px}.d .plus{font-size:14px;min-height:30px}
+.d input{height:26px;font-size:13px}.d .edit button{flex-basis:30px;font-size:11px}
+#total{display:block;font-size:28px;line-height:52px;color:var(--fg)}
+.lab{font-weight:700;font-size:13px}
+.prob{font-size:clamp(22px,4.5vh,34px);font-weight:800;line-height:1.1;white-space:nowrap}
+.sm{font-size:11px;color:var(--sub);line-height:1.35}
+.plus{flex:1;min-height:30px;font-size:20px;font-weight:800;border:2px solid currentColor}
+.edit{display:flex;gap:4px}.edit button{flex:0 0 40px;font-size:13px}
+.a{color:var(--a)}.b{color:var(--b)}.c{color:var(--c)}.d{color:var(--d)}
+.box input,.edit button{color:var(--fg)}
+.foot{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:var(--sub)}
+.foot button{padding:5px 12px;color:var(--fg)}
+</style>
+<main>
+  <div class="box top">
+    <label>累積G<input id="r" type="number" inputmode="numeric" min="0" placeholder="0"></label>
+    <label>AT中G<input id="at" type="number" inputmode="numeric" min="0" placeholder="0"></label>
+    <div>総回転<b id="total">0</b></div>
+  </div>
+  <div id="cards" style="display:contents"></div>
+  <div class="foot"><span id="sum"></span><span id="off">準備中</span><button id="reset">リセット</button></div>
+</main>
+<script>
+const KEY='count15';
+const zero=()=>({r:'',at:'',a:0,b:0,h:0,m:0,h4:0,m4:0});
+let s=zero();
+try{s={...s,...JSON.parse(localStorage.getItem(KEY))}}catch(e){}
+if(window.claude?.hot?.data?.a!==undefined)s={...s,...window.claude.hot.data};
+if(s.t&&!s.r)s.r=s.t;
+delete s.t;
+window.claude?.hot?.snapshot?.(()=>s);
+const $=id=>document.getElementById(id);
+const num=v=>Math.max(0,Math.floor(Number(v)||0));
+const edit=(k,name)=>`<div class="edit"><input id="i_${k}" type="number" inputmode="numeric" min="0" aria-label="${name}回数"><button data-k="${k}" data-d="-1">−1</button></div>`;
+const single=(k,c,name)=>`<div class="box ${c}"><div class="lab">15枚役 ${name}</div><div class="prob" id="p_${k}"></div>
+<button class="plus" data-k="${k}" data-d="1">＋1</button>${edit(k,name)}</div>`;
+const rep=(h,m,c,name)=>`<div class="box ${c}"><div class="lab">${name} 当選率</div><div class="prob" id="p_${h}"></div>
+<div class="sm" id="s_${h}"></div>
+<button class="plus" data-k="${h}" data-d="1">当選 ＋1</button>${edit(h,name+'当選')}
+<button class="plus" data-k="${m}" data-d="1">ハズレ ＋1</button>${edit(m,name+'ハズレ')}</div>`;
+$('cards').innerHTML=single('a','a','ナビあり')+single('b','b','ナビなし')+rep('h','m','c','3連リプ')+rep('h4','m4','d','4連リプ');
+const total=()=>Math.max(0,num(s.r)-num(s.at));
+const ratio=(all,c)=>all&&c&&c<=all?'1/'+(Math.round(all/c*10)/10):'1/―';
+const IDS=['r','at'],KEYS=['a','b','h','m','h4','m4'];
+function draw(){
+  const t=total();
+  for(const k of IDS) if(document.activeElement!==$(k)) $(k).value=s[k];
+  for(const k of KEYS) if(document.activeElement!==$('i_'+k)) $('i_'+k).value=s[k];
+  $('total').textContent=num(s.at)>num(s.r)?'要確認':t;
+  $('p_a').textContent=ratio(t,s.a);
+  $('p_b').textContent=ratio(t,s.b);
+  for(const [h,m] of [['h','m'],['h4','m4']]){
+    const n=s[h]+s[m];
+    $('p_'+h).textContent=ratio(n,s[h]);
+    $('s_'+h).innerHTML=`当選${s[h]}／出現${n}<br>出現 ${ratio(t,n)}<br>当選 ${ratio(t,s[h])}`;
+  }
+  $('sum').textContent=`15枚役合算 ${s.a+s.b}回 ${ratio(t,s.a+s.b)}`;
+  try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){}
+}
+for(const k of IDS)$(k).oninput=e=>{s[k]=e.target.value;draw()};
+for(const k of KEYS)$('i_'+k).oninput=e=>{s[k]=num(e.target.value);draw()};
+document.querySelectorAll('input').forEach(i=>{i.onfocus=()=>i.select();i.onblur=draw});
+document.querySelectorAll('[data-k]').forEach(x=>x.onclick=()=>{
+  const k=x.dataset.k;s[k]=Math.max(0,s[k]+Number(x.dataset.d));
+  navigator.vibrate?.(15);draw();
+});
+let armed;
+$('reset').onclick=e=>{
+  const btn=e.target;
+  if(armed){clearTimeout(armed);armed=0;s=zero();btn.textContent='リセット';draw();return}
+  btn.textContent='もう一度で全消去';
+  armed=setTimeout(()=>{armed=0;btn.textContent='リセット'},3000);
+};
+draw();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{document.title='15枚役カウンター';const x=document.getElementById('off');if(x)x.textContent='オフラインOK'});
+</script>
+</body>
+</html>
